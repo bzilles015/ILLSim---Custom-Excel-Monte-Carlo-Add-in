@@ -11,14 +11,14 @@
 param(
     [string]$Out,
     [switch]$Dev,
-    [string]$Version = '0.1.0'
+    [string]$Version = '0.9.1'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Out) { $Out = Join-Path $PSScriptRoot 'build\ILLSim.xlam' }
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 
-$tmp = Join-Path $env:TEMP "illsim_build"
-Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+$tmp = Join-Path $env:TEMP ('illsim_build_' + [guid]::NewGuid().ToString('N'))
+
 New-Item -ItemType Directory $tmp | Out-Null
 
 $srcDirs = @("$PSScriptRoot\src")
@@ -33,6 +33,7 @@ for pat in ('*.bas', '*.cls'):
         t = t.replace('ILLSIM_VERSION As String = "dev"', 'ILLSIM_VERSION As String = "' + ver + '"')
         (dst / f.name).write_bytes(t.encode('cp1252'))
 "@ $d $tmp $Version
+    if ($LASTEXITCODE -ne 0) { throw "Module conversion failed" }
 }
 
 $xl = New-Object -ComObject Excel.Application

@@ -84,8 +84,10 @@ End Sub
 
 ' Saved iteration count, forced into a sensible range.
 Public Function Set_Iterations() As Long
-    Dim n As Long
-    n = CLng(Val(GetSetting("Iterations", CStr(DEFAULT_ITERATIONS))))
+    Dim n As Double
+    Dim saved As String
+    saved = Trim$(GetSetting("Iterations", CStr(DEFAULT_ITERATIONS)))
+    If Len(saved) <= 7 And Not saved Like "*[!0-9]*" Then n = Val(saved)
     If n < 2 Or n > MAX_ITERATIONS Then n = DEFAULT_ITERATIONS
     Set_Iterations = n
 End Function
@@ -93,7 +95,10 @@ End Function
 ' Saved seed (a whole number from 0 to 4,294,967,295).
 Public Function Set_Seed() As Double
     Dim s As Double
-    s = Val(GetSetting("Seed", CStr(DEFAULT_SEED)))
+    Dim saved As String
+    saved = Trim$(GetSetting("Seed", CStr(DEFAULT_SEED)))
+    If Len(saved) = 0 Or Len(saved) > 10 Or saved Like "*[!0-9]*" Then Set_Seed = DEFAULT_SEED: Exit Function
+    s = Val(saved)
     If s < 0 Or s > 4294967295# Then s = DEFAULT_SEED
     Set_Seed = Int(s)
 End Function

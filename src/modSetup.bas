@@ -26,7 +26,13 @@ Public Const COL_OUT As Long = 16               ' column P
 Public Function Setup_Sheet(ByVal wb As Workbook, ByVal createIt As Boolean) As Worksheet
     Dim ws As Worksheet, wasProt As Boolean
     For Each ws In wb.Worksheets
-        If ws.Name = SETUP_SHEET_NAME Then Set Setup_Sheet = ws: Exit Function
+        If StrComp(ws.Name, SETUP_SHEET_NAME, vbTextCompare) = 0 Then
+            If ws.Range("A1").Value2 <> "Sheet" Or ws.Range("D1").Value2 <> "Distribution" Or ws.Range("P1").Value2 <> "Sheet" Or ws.Range("N1").Value2 <> "Original" Then
+                Err.Raise vbObjectError + 710, "ILLSim", "A different worksheet uses the name _ILLSim. Rename it before setting up the model."
+            End If
+            Set Setup_Sheet = ws
+            Exit Function
+        End If
     Next ws
     If Not createIt Then Exit Function
     Dim prevActive As Object
@@ -95,12 +101,13 @@ Public Function Setup_AddInput(ByVal c As Range, ByVal dist As String, ByVal p1 
     If c.Cells.Count <> 1 Then Setup_AddInput = "Pick one cell at a time.": Exit Function
     Set wb = c.Worksheet.Parent
     If c.HasFormula Then Setup_AddInput = c.Address(False, False) & " is a formula. Inputs must be typed-in numbers.": Exit Function
-    If Not IsNumeric(c.Value2) Or IsEmpty(c.Value2) Then Setup_AddInput = c.Address(False, False) & " is not a number.": Exit Function
+    If Not IsNumeric(c.Value2) Or IsEmpty(c.Value2) Or VarType(c.Value2) = vbString Then Setup_AddInput = c.Address(False, False) & " is not a number.": Exit Function
     If Not Dist_Build(dist, p1, p2, p3, extra, spec, msg) Then Setup_AddInput = msg: Exit Function
     Set ws = Setup_Sheet(wb, True)
     r = Setup_FindRow(ws, 1, c.Worksheet.Name, c.Address(False, False))
     If r = 0 Then r = Setup_LastRow(ws, 1) + 1
     If Len(label) = 0 Then label = Setup_Label(c)
+    ws.Cells(r, 1).Resize(1, 3).NumberFormat = "@"
     ws.Cells(r, 1).Value2 = c.Worksheet.Name
     ws.Cells(r, 2).NumberFormat = "@"
     ws.Cells(r, 2).Value2 = c.Address(False, False)
@@ -141,6 +148,7 @@ Public Function Setup_AddOutput(ByVal c As Range, Optional ByVal label As String
     r = Setup_FindRow(ws, COL_OUT, c.Worksheet.Name, c.Address(False, False))
     If r = 0 Then r = Setup_LastRow(ws, COL_OUT) + 1
     If Len(label) = 0 Then label = Setup_Label(c)
+    ws.Cells(r, COL_OUT).Resize(1, 3).NumberFormat = "@"
     ws.Cells(r, COL_OUT).Value2 = c.Worksheet.Name
     ws.Cells(r, COL_OUT + 1).NumberFormat = "@"
     ws.Cells(r, COL_OUT + 1).Value2 = c.Address(False, False)
@@ -155,25 +163,46 @@ Public Sub Setup_ClearAll(ByVal wb As Workbook)
     Dim ws As Worksheet
     Set ws = Setup_Sheet(wb, False)
     If ws Is Nothing Then Exit Sub
+    Dim alerts As Boolean, reason As String
+    If wb.ProtectStructure Then Err.Raise vbObjectError + 711, "ILLSim", "Unlock the workbook structure before clearing setup."
+    alerts = Application.DisplayAlerts
+    On Error GoTo Failed
     Setup_RemoveMarkers wb
     Application.DisplayAlerts = False
     ws.Visible = xlSheetVisible
     ws.Delete
-    Application.DisplayAlerts = True
+    Application.DisplayAlerts = alerts
+    Exit Sub
+Failed:
+    reason = Err.Description
+    On Error Resume Next
+    ws.Visible = xlSheetVeryHidden
+    Application.DisplayAlerts = alerts
+    On Error GoTo 0
+    Err.Raise vbObjectError + 712, "ILLSim", reason
 End Sub
 
-' Put every input back to the value it had before the last run (crash recovery)
+' Recovery may run after the user has edited, protected or removed a source sheet.
+Private Function RestoreOne(ByVal wb As Workbook, ByVal ws As Worksheet, ByVal r As Long) As Boolean
+    Dim c As Range, saved As Variant
+    On Error GoTo SkipCell
+    saved = ws.Cells(r, 14).Value2
+    If VarType(saved) <> vbDouble Then Exit Function
+    Set c = wb.Worksheets(CStr(ws.Cells(r, 1).Value2)).Range(CStr(ws.Cells(r, 2).Value2))
+    If c.CountLarge <> 1 Then Exit Function
+    If c.HasFormula Or c.HasArray Then Exit Function
+    If Not IsEmpty(c.Value2) And VarType(c.Value2) <> vbDouble Then Exit Function
+    c.Value2 = saved
+    RestoreOne = True
+SkipCell:
+End Function
+
 Public Function Setup_RestoreInputs(ByVal wb As Workbook) As Long
-    Dim ws As Worksheet, r As Long, last As Long, n As Long
+    Dim ws As Worksheet, r As Long, last As Long
     Set ws = Setup_Sheet(wb, False)
     If ws Is Nothing Then Exit Function
     last = Setup_LastRow(ws, 1)
-    On Error Resume Next
     For r = 2 To last
-        If Not IsEmpty(ws.Cells(r, 14).Value2) Then
-            wb.Worksheets(CStr(ws.Cells(r, 1).Value2)).Range(CStr(ws.Cells(r, 2).Value2)).Value2 = ws.Cells(r, 14).Value2
-            n = n + 1
-        End If
+        If RestoreOne(wb, ws, r) Then Setup_RestoreInputs = Setup_RestoreInputs + 1
     Next r
-    Setup_RestoreInputs = n
 End Function

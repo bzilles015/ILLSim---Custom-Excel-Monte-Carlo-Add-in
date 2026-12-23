@@ -1,13 +1,14 @@
 # ILLSim regression tests - runs a DEV build of the add-in in a hidden Excel instance.
 # Usage:  pwsh -File tests\run-tests.ps1            (builds the dev add-in first)
 # Never touches your open workbooks or %APPDATA%\ILLSim (settings go to a temp folder).
-param([string]$AddIn)
+param([string]$AddIn, [switch]$Stress)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 if (-not $AddIn) {
     $stage = Join-Path $env:TEMP 'illsim_stage'; New-Item -ItemType Directory -Force $stage | Out-Null
     $AddIn = "$stage\ILLSim_dev_" + [guid]::NewGuid().ToString("N").Substring(0,6) + ".xlam"
     & pwsh -NoProfile -File "$root\build.ps1" -Dev -Out $AddIn | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Test build failed" }
 }
 $AddIn = (Resolve-Path $AddIn).Path
 $script:pass = 0; $script:fail = 0
@@ -29,7 +30,7 @@ $xl.Visible = $false; $xl.DisplayAlerts = $false
 $xl.AutomationSecurity = 1
 Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'
 $xlPid = 0; [void][W.U]::GetWindowThreadProcessId([IntPtr]$xl.Hwnd, [ref]$xlPid)
-$dog = Start-Job { param($p) Start-Sleep 500; Stop-Process -Id $p -Force -EA SilentlyContinue } -ArgumentList $xlPid
+$dog = Start-Job { param($p) Start-Sleep 1800; Stop-Process -Id $p -Force -EA SilentlyContinue } -ArgumentList $xlPid
 
 $ai = $xl.Workbooks.Open($AddIn)
 $tag = "'" + $ai.Name + "'!"
@@ -296,6 +297,22 @@ try {
     $m.Activate(); [void]$xl.Run($tag + 'Sim_Run', 1000)
     $rb = $xl.Workbooks.Item((RunM 'Sim_LastResultsName')); $sum = $rb.Worksheets('Summary')
     Check 'Error outputs are counted, not crashed on' ((Near $sum.Range('D6').Value2 500 80) -and (($sum.Range('C6').Value2 + $sum.Range('D6').Value2) -eq 1000)) "errors $($sum.Range('D6').Value2)"
+    # Controlled outcomes in the disposable results book, including ties and failed trials.
+    $sample = $rb.Worksheets('Raw Data')
+    $sample.Range('E2:E1001').ClearContents() | Out-Null
+    $sample.Range('E1002').Value2 = 99
+    $sum.Range('P6').Value2 = -2
+    $xl.Calculate()
+    Check 'No valid outcomes leaves all target metrics blank' (($sum.Range('Q6').Text -eq '') -and ($sum.Range('R6').Text -eq '') -and ($sum.Range('S6').Text -eq ''))
+    $sample.Range('E2').Value2 = -2
+    $sample.Range('E3').Value2 = -1
+    $sample.Range('E4').Value2 = 3
+    $xl.Calculate()
+    Check 'Negative target excludes blanks, counts ties and ignores rows beyond run' (Near $sum.Range('Q6').Value2 (1/3) 0.000001)
+    Check 'Average excess only includes outcomes above target' (Near $sum.Range('S6').Value2 3 0.000001)
+    $sum.Range('P6').Value2 = 3
+    $xl.Calculate()
+    Check 'At maximum, no excess is defined' (($sum.Range('Q6').Value2 -eq 1) -and ($sum.Range('S6').Text -eq ''))
     $rb.Close($false)
 
     # whole-number + clip
@@ -316,7 +333,7 @@ try {
     $xl.Calculation = -4105
     $m.Activate(); $ok = $xl.Run($tag + 'Sim_Run', 50)
     Check 'Run on a protected sheet fails cleanly' ($ok -eq $false)
-    Check 'Failure message is shown to the user' ((RunM 'ST_LastError') -match 'error')
+    Check 'Failure message identifies locked input' ((RunM 'ST_LastError') -match 'locked')
     Check 'After failure: calc mode back to automatic' ($xl.Calculation -eq -4105)
     Check 'After failure: inputs unchanged' (($ws.Range('B2').Value2 -eq 100) -and ($ws.Range('B3').Value2 -eq 1000))
     Check 'After failure: screen updating back on' ($xl.ScreenUpdating -eq $true)
@@ -331,6 +348,8 @@ try {
     $ws.Range('B3').Formula = '=500+500'
     $ok = $xl.Run($tag + 'Sim_Run', 50)
     Check 'Run refuses an input that became a formula' (($ok -eq $false) -and ((RunM 'ST_LastError') -match 'formula'))
+    $restored = RunM 'Setup_RestoreInputs' $m
+    Check 'Recovery skips new formulas and reports actual writes' (($ws.Range('B3').Formula -eq '=500+500') -and ($restored -eq ((RunM 'Setup_InputCount' $m) - 1)))
     $ws.Range('B3').Value2 = 1000
 
 
@@ -380,7 +399,9 @@ try {
     Check 'Remove markers leaves only the user''s own rule' (($w3.Range('B2').FormatConditions.Count -eq 1) -and ($w3.Range('B4').FormatConditions.Count -eq 0))
     [void](RunM 'Setup_ApplyMarkers' $m3)
     Check 'Apply markers puts them back' (($w3.Range('B2').FormatConditions.Count -eq 2) -and ($w3.Range('B4').FormatConditions.Count -eq 1))
+    $beforeAlerts = $xl.DisplayAlerts
     $ca = RunM 'ST_ClearAll' $m3
+    Check 'Clear Setup preserves DisplayAlerts' ($xl.DisplayAlerts -eq $beforeAlerts)
     Check 'Clear Setup runs without error' ($ca -eq 'ok') $ca
     $gone = $true; foreach ($sht in $m3.Worksheets) { if ($sht.Name -eq '_ILLSim') { $gone = $false } }
     Check 'Clear Setup removes the setup sheet and every marker, keeps the user rule' ($gone -and ($w3.Range('B2').FormatConditions.Count -eq 1) -and ($w3.Range('B4').FormatConditions.Count -eq 0) -and ($w3.Range('B2').Value2 -eq 100))
@@ -669,6 +690,16 @@ try {
     [void]$xl.Run($tag + 'SaveSetting', 'ResultsTarget', 'This')
     Check 'Results target setting reads back (This)' ((RunM 'Set_ResultsHere') -eq $true)
     $wbCount = $xl.Workbooks.Count
+    $m11.Protect('test', $true, $false)
+    Check 'Protected structure refuses in-place results' ($xl.Run($tag + 'Sim_Run', 20) -eq $false)
+    $m11.Unprotect('test')
+    $personal = $m11.Worksheets.Add()
+    $personal.Name = 'ILLSim Run Log'
+    $personal.Range('A1').Value2 = 'Keep me'
+    $blocked = $xl.Run($tag + 'Sim_Run', 20)
+    Check 'Unmarked result name is protected' (($blocked -eq $false) -and ($m11.Worksheets('ILLSim Run Log').Range('A1').Value2 -eq 'Keep me'))
+    [void]$personal.Delete()
+    $w11.Activate()
     $m11.Activate(); $ok = $xl.Run($tag + 'Sim_Run', 1000)
     $names = @(); foreach ($sh in $m11.Worksheets) { $names += $sh.Name }
     Check 'Results into this workbook: no new workbook opened' (($ok -eq $true) -and ($xl.Workbooks.Count -eq $wbCount)) "count $($xl.Workbooks.Count) vs $wbCount"
@@ -696,6 +727,128 @@ try {
     $m.Activate()
 
     $m.Close($false)
+    # Exploration tools and live report integrity
+    [void]$xl.Run($tag+'SaveSetting','ResultsTarget','New')
+    [void]$xl.Run($tag+'SaveSetting','SeedMode','Fixed')
+    [void]$xl.Run($tag+'SaveSetting','Seed','12345')
+    [void]$xl.Run($tag+'Explore_Demo')
+    $demo = $xl.ActiveWorkbook
+    $plan = $demo.Worksheets('Launch plan')
+    Check 'Launch plan base profit' ($plan.Range('B11').Value2 -eq 5800)
+    Check 'Demo has three assumptions and two tracked results' (((RunM 'Setup_InputCount' $demo) -eq 3) -and ((RunM 'Setup_OutputCount' $demo) -eq 2))
+    Check 'Reject request beyond Excel simulation limit' ($xl.Run($tag+'Sim_Run',1000001) -eq $false)
+    $plan.Protect('test')
+    Check 'Locked assumptions refused before sampling' ((-not $xl.Run($tag+'Sim_Run',100)) -and ((RunM 'ST_LastError') -match 'locked'))
+    $plan.Unprotect('test')
+    $ok = $xl.Run($tag+'Sim_Run',1000)
+    Check 'Demo simulation completes and restores assumptions' ($ok -and ($plan.Range('B11').Value2 -eq 5800))
+    $rep = $xl.ActiveWorkbook
+    $sm = $rep.Worksheets('Summary')
+    $sm.Activate()
+    $sm.Range('P5').Value2 = 0
+    $sm.Range('P5').Select()
+    $xl.Calculate()
+    [void]$xl.Run($tag+'Explore_Dashboard')
+    $book = $xl.ActiveWorkbook
+    $dash = $book.Worksheets('Decision')
+    $draws = $book.Worksheets('Trials')
+    Check 'Dashboard carries selected target' ($dash.Range('A5').Value2 -eq 0)
+    Check 'Break-even odds match Summary' (Near $dash.Range('B5').Value2 $sm.Range('Q5').Value2 1e-9)
+    Check 'Excess matches Summary' (Near $dash.Range('E5').Value2 $sm.Range('S5').Value2 1e-6)
+    Check 'Lower and upper tails contain expected directions' (($dash.Range('E10').Value2 -le $sm.Range('H5').Value2) -and ($dash.Range('F10').Value2 -ge $sm.Range('N5').Value2))
+    Check 'Higher volume associated with higher profit' ($dash.Range('E15').Value2 -gt 0)
+    Check 'Final cumulative mean and live chart' (($dash.ChartObjects().Count -eq 1) -and (Near $dash.Range('C30').Value2 $sm.Range('E5').Value2 1e-6))
+    Check 'Dashboard is independent of the source' ($null -eq $book.LinkSources(1))
+    $dash.Range('A5').Value2 = 1000000
+    $xl.Calculate()
+    Check 'No upper group clears comparisons' (($dash.Range('D15').Text -eq '') -and ($dash.Range('E15').Text -eq '') -and ($dash.Range('E5').Text -eq ''))
+    $dash.Range('A5').Value2 = 0
+    $xl.Calculate()
+
+    $book.Close($false)
+    $rep.Activate()
+    $sm.Range('A6').Select()
+    [void]$xl.Run($tag+'Explore_Dashboard')
+    $revbook = $xl.ActiveWorkbook
+    Check 'Second output uses its own median' (Near $revbook.Worksheets('Decision').Range('A5').Value2 $sm.Range('K6').Value2 1e-6)
+    Check 'Second output pulls correct trials' (Near $revbook.Worksheets('Trials').Range('A13').Value2 $rep.Worksheets('Raw Data').Range('F13').Value2 1e-6)
+    $revbook.Close($false)
+    $rep.Activate()
+    $sm.Range('A5').Select()
+    [void]$xl.Run($tag+'Explore_Save','Baseline')
+    $histbook = $xl.ActiveWorkbook
+    $hist = $histbook.Worksheets('Scenarios')
+    Check 'Scenario uses the correct seed' ($hist.Range('L6').Value2 -eq 12345)
+    $rep.Close($false)
+    $demo.Activate()
+    $plan.Range('B8').Value2 = 40000
+    [void]$xl.Run($tag+'SaveSetting','ResultsTarget','This')
+    $plan.Activate()
+    Check 'Second scenario is in the model' (($xl.ActiveWorkbook.Name -eq $demo.Name) -and (RunM 'Set_ResultsHere'))
+    $ok = $xl.Run($tag+'Sim_Run',1000)
+    Check 'Second demo simulation completes' $ok (RunM 'ST_LastError')
+    $sm = $demo.Worksheets('ILLSim Summary')
+    $sm.Activate()
+    $sm.Range('A5').Select()
+    [void]$xl.Run($tag+'Explore_Save','Higher costs')
+    Check 'Comparison detects exact fixed-cost change across destinations' (Near $hist.Range('C7').Value2 -5000 0.00001)
+    $histbook.Close($false)
+    $demo.Activate()
+    $plan.Activate()
+
+    $plan.Range('E1').Value2 = 'Header'
+    $plan.Range('E2:E3').Value2 = 10
+    $plan.Range('E4:E5').Value2 = 20
+    $plan.Range('E6').Formula = '=NA()'
+    $plan.Range('E1:E7').Select()
+    [void]$xl.Run($tag+'Explore_Profile')
+    $profbook = $xl.ActiveWorkbook
+    $prof = $profbook.Worksheets('Observations')
+    Check 'Profile ignores blanks, headers and errors' ($prof.Range('B5').Value2 -eq 15)
+    Check 'Empirical weights feed Discrete' ($prof.Range('A15').Value2 -eq '10:0.5;20:0.5') $prof.Range('A15').Value2
+    $profbook.Close($false)
+    $demo.Activate()
+    [void]$plan.Activate()
+    $plan.Range('E1:E50').Formula = '=ROW()'
+    $plan.Range('E1:E50').Select()
+    [void]$xl.Run($tag+'Explore_Profile')
+    Check 'Continuous sample percentiles' ($xl.ActiveSheet.Range('B21').Value2 -eq 25.5)
+    $xl.ActiveWorkbook.Close($false)
+    $demo.Close($false)
+    [void]$xl.Run($tag+'SaveSetting','Iterations','999999999999999999999')
+    Check 'Malformed iteration setting falls back safely' ((RunM 'Set_Iterations') -eq 5000)
+    [void]$xl.Run($tag+'SaveSetting','Seed','1E999')
+    Check 'Malformed seed falls back safely' ((RunM 'Set_Seed') -eq 12345)
+    [void]$xl.Run($tag+'SaveSetting','Seed','12345')
+    [void]$xl.Run($tag+'SaveSetting','ResultsTarget','New')
+
+
+    if ($Stress) {
+        $bench = $xl.Workbooks.Add()
+        $sh = $bench.Worksheets(1)
+        $sh.Range('B1').Value2 = 50
+        $sh.Range('B2').Formula = '=B1*2'
+        [void](RunM 'Setup_AddInput' $sh.Range('B1') 'Uniform' 0 100 0)
+        [void](RunM 'Setup_AddOutput' $sh.Range('B2'))
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $ok = $xl.Run($tag+'Sim_Run',100003)
+        $watch.Stop()
+        "100,003 complete workbook iterations in $($watch.Elapsed.TotalSeconds) seconds"
+        $br = $xl.ActiveWorkbook
+        $bs = $br.Worksheets('Summary')
+        $bd = $br.Worksheets('Raw Data')
+        Check 'Entire 100003-trial run was retained' ($ok -and ($bd.Range('A100004').Value2 -eq 100003) -and ($br.Worksheets('Run Log').Range('B14').Value2 -eq 100003))
+        Check 'Final trial inputs and output agree' (Near $bd.Range('C100004').Value2 ($bd.Range('B100004').Value2*2) 1e-8)
+        Check 'Summary and all exported trials have same mean' (Near $bs.Range('E5').Value2 $xl.WorksheetFunction.Average($bd.Range('C2:C100004')) 1e-7)
+        $bs.Range('P5').Value2 = 201
+        $bd.Range('C100004').Value2 = 222
+        $xl.Calculate()
+        Check 'Final row contributes to target odds' (Near $bs.Range('R5').Value2 (1/100003) 1e-12)
+        Check 'Final row contributes to average excess' (Near $bs.Range('S5').Value2 21 1e-7)
+        $br.Close($false)
+        $bench.Close($false)
+
+    }
 }
 finally {
     $dog | Stop-Job -EA SilentlyContinue; $dog | Remove-Job -Force -EA SilentlyContinue

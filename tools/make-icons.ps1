@@ -70,31 +70,95 @@ $icons = [ordered]@{
                   $pts = @(); foreach ($x in 8..120) { $t = ($x - 64) / 26.0; $pts += [float]$x; $pts += [float](112 - 58 * [math]::Exp(-0.5 * $t * $t)) }
                   Line $cv $CYAN 5 $pts -alpha 90
                   Txt $cv 'ILL' 46 $WHITE 64 40 'Bahnschrift' 'Bold'; Txt $cv 'SIM' 46 $CYAN 64 86 'Bahnschrift' 'Bold' }
-    addin     = { param($cv) Stroke $cv $INK $W 12 36 76 66 12; Line $cv $INK 7 @(12, 62, 88, 62); Line $cv $INK 7 @(50, 36, 50, 102)
-                  Dot $cv $BLUE 100 30 24; Line $cv $WHITE 8 @(100, 20, 100, 40); Line $cv $WHITE 8 @(90, 30, 110, 30) }
-    addout    = { param($cv) Stroke $cv $INK $W 12 36 76 66 12; Line $cv $INK 7 @(12, 62, 88, 62); Line $cv $INK 7 @(50, 36, 50, 102)
-                  Line $cv $GREEN 10 @(78, 20, 116, 20) -Arrow }
-    guide     = { param($cv) $pts = @(); foreach ($x in 12..116) { $t = ($x - 64) / 24.0; $pts += [float]$x; $pts += [float](100 - 70 * [math]::Exp(-0.5 * $t * $t)) }
-                  Line $cv $BLUE 9 $pts; Line $cv $INK 7 @(10, 108, 118, 108); Dot $cv $AMBER 100 24 14; Txt $cv '?' 24 $NAVY 100 25 }
+    addin       = { param($cv)
+        Stroke $cv $INK 10 10 21 90 86 14
+        Line $cv $INK 9 @(11,48,96,48)
+        Dot $cv $WHITE 91 85 36
+        Dot $cv (C '#7956D8') 91 85 32
+        Line $cv $WHITE 9 @(91,69,91,101)
+        Line $cv $WHITE 9 @(75,85,107,85)
+    }
+    addout      = { param($cv)
+        Stroke $cv $INK 10 10 21 90 86 14
+        Line $cv $INK 9 @(11,48,96,48)
+        Dot $cv $WHITE 91 85 36
+        Dot $cv (C '#009976') 91 85 32
+        Line $cv $WHITE 9 @(75,85,86,96,107,74)
+    }
+    guide       = { param($cv)
+        $pts = @(); foreach ($x in 10..118) { $t = ($x - 64) / 20.0; $pts += [float]$x; $pts += [float](97 - 78 * [math]::Exp(-0.5 * $t * $t)) }
+        Line $cv $BLUE 12 $pts
+        Line $cv $INK 9 @(10,113,118,113)
+    }
     markers   = { param($cv) Fill $cv (C '#A78BFA') 14 22 66 40 10; Fill $cv (C '#4ADE80') 48 66 66 40 10; Line $cv $WHITE 7 @(30, 42, 64, 42); Line $cv $WHITE 7 @(64, 86, 98, 86) }
     mgr       = { param($cv) foreach ($y in 30, 64, 98) { Line $cv $INK $W @(40, $y, 116, $y); Dot $cv $BLUE 20 $y 8 } }
     clear     = { param($cv) Stroke $cv $INK $W 16 30 96 76 12; Line $cv $RED 11 @(42, 50, 90, 90); Line $cv $RED 11 @(90, 50, 42, 90) }
-    run       = { param($cv) Poly $cv $BLUE @(34, 18, 34, 110, 108, 64); Dot $cv $WHITE 56 64 5; Dot $cv $WHITE 72 52 5; Dot $cv $WHITE 72 76 5 }
-    quick     = { param($cv) Poly $cv $AMBER @(76, 8, 28, 72, 60, 72, 50, 120, 100, 52, 68, 52, 84, 8) }
+    run         = { param($cv)
+        Tile $cv '#24C8A0' '#047B61'
+        Poly $cv $WHITE @(43,26,43,102,104,64)
+    }
+    quick       = { param($cv)
+        Poly $cv $AMBER @(66,6,26,71,58,71,46,123,106,46,73,46,94,6)
+    }
     results   = { param($cv) Line $cv $INK 8 @(10, 108, 118, 108); Bars $cv $BLUE @(26, 52, 84, 62, 34) 14 108 16 6 }
-    restore   = { param($cv) $pen = NewPen $INK 10; $cv.DrawArc($pen, 24, 24, 80, 80, 200, 290)
-                  Poly $cv $BLUE @(14, 40, 48, 30, 40, 62) }
-    attrition = { param($cv) Dot $cv $INK 52 34 18; Fill $cv $INK 22 62 60 50 24; Line $cv $RED 11 @(100, 50, 100, 100) -Arrow }
-    corr      = { param($cv) Line $cv $INK 7 @(14, 108, 118, 108); Line $cv $INK 7 @(14, 108, 14, 14)
-                  Line $cv $BLUE 6 @(24, 96, 108, 26) -alpha 160
-                  foreach ($p in @(@(30,88), @(44,72), @(52,82), @(66,56), @(80,60), @(92,38), @(100,30))) { Dot $cv $BLUE $p[0] $p[1] 8 } }
-    settings  = { param($cv) Ring $cv $INK 64 64 30 12; foreach ($a in 0..7) { $r = $a * [math]::PI / 4; Line $cv $INK 12 @((64 + 36 * [math]::Cos($r)), (64 + 36 * [math]::Sin($r)), (64 + 50 * [math]::Cos($r)), (64 + 50 * [math]::Sin($r))) }
-                  Dot $cv $BLUE 64 64 10 }
+    restore     = { param($cv)
+        $cv.DrawArc((NewPen $BLUE 13),21,22,87,87,218,295)
+        Poly $cv $BLUE @(10,15,10,60,55,60)
+        Line $cv $INK 9 @(64,42,64,67,81,78)
+    }
+    attrition   = { param($cv)
+        Dot $cv $INK 42 32 21
+        Fill $cv $INK 10 61 65 49 19
+        Line $cv (C '#E45445') 12 @(99,26,99,95)
+        Poly $cv (C '#E45445') @(74,79,124,79,99,115)
+    }
+    corr        = { param($cv)
+        Line $cv $INK 9 @(12,17,12,110,116,110)
+        foreach ($p in @(@(36,85),@(47,55),@(69,73),@(83,31),@(107,47))) {Dot $cv $BLUE $p[0] $p[1] 11}
+    }
+    settings    = { param($cv)
+        foreach ($y in 26,64,102) { Line $cv $INK 10 @(12,$y,116,$y) }
+        Dot $cv $BLUE 41 26 15
+        Dot $cv $BLUE 91 64 15
+        Dot $cv $BLUE 52 102 15
+    }
     help      = { param($cv) Ring $cv $INK 64 64 48 10; Txt $cv '?' 80 $BLUE 64 66 }
     grp_setup   = { param($cv) Tile $cv '#60A5FA' '#1D4ED8'; Line $cv $WHITE 12 @(64, 28, 64, 100); Line $cv $WHITE 12 @(28, 64, 100, 64) }
     grp_run     = { param($cv) Tile $cv '#34D399' '#047857'; Poly $cv $WHITE @(48, 30, 48, 98, 100, 64) }
     grp_results = { param($cv) Tile $cv '#A78BFA' '#5B21B6'; Bars $cv $WHITE @(24, 44, 68, 48, 28) 22 100 14 5 }
-    grp_tools   = { param($cv) Tile $cv '#94A3B8' '#334155'; Ring $cv $WHITE 64 64 22 10; Dot $cv $WHITE 64 64 7 }
+    grp_tools   = { param($cv)
+        Tile $cv '#70839B' '#344665'
+        foreach ($y in 34,64,94) { Line $cv $WHITE 7 @(24,$y,104,$y) }
+        Dot $cv $WHITE 43 34 11; Dot $cv $WHITE 86 64 11; Dot $cv $WHITE 53 94 11
+    }
+    dashboard   = { param($cv)
+        Tile $cv '#5594FF' '#1F57CE'
+        Fill $cv $WHITE 21 22 36 84 6
+        Fill $cv $WHITE 68 22 39 33 6
+        Fill $cv $WHITE 68 66 39 40 6
+    }
+    snapshot    = { param($cv)
+        Stroke $cv $INK 11 13 13 75 75 11
+        Fill $cv $BLUE 40 40 78 78 12
+        Line $cv $WHITE 10 @(57,96,57,81)
+        Line $cv $WHITE 10 @(79,96,79,60)
+        Line $cv $WHITE 10 @(101,96,101,72)
+    }
+    profile     = { param($cv)
+        Bars $cv $INK @(35,64,90) 7 109 19 11
+        Dot $cv $WHITE 79 53 40
+        Ring $cv $BLUE 79 53 29 12
+        Line $cv $BLUE 14 @(99,76,119,99)
+    }
+    demo        = { param($cv)
+        Stroke $cv $INK 11 12 14 104 100 12
+        Poly $cv $BLUE @(48,33,48,96,98,64)
+    }
+    interval    = { param($cv)
+        Line $cv $INK 10 @(8,65,120,65)
+        Line $cv (C '#008F88') 14 @(34,65,94,65)
+        foreach ($x in 34,94) {Line $cv $BLUE 13 @($x,20,$x,109)}
+    }
 }
 
 foreach ($name in $icons.Keys) {

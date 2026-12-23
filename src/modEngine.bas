@@ -21,6 +21,7 @@ Public Sim_LastDone As Long                    ' iterations completed in the las
 Public Sim_TestProgress As Boolean             ' tests: show the progress window even when silent
 Public Sim_TestStopAt As Long                  ' tests: press the progress window's Stop at this iteration (0 = never)
 
+Private running As Boolean
 Private mResultsName As String
 Private mSampling As String                    ' text for the Run Log
 Private mCorrPairs As Long
@@ -54,19 +55,56 @@ Public Function Res_Name(ByVal base As String) As String
     Res_Name = mPfx & base
 End Function
 
-' Remove the sheets a previous run left in the model workbook
-Private Sub Res_DeleteOld(ByVal wb As Workbook)
-    Dim base As Variant, ws As Worksheet, oldAlerts As Boolean
-    oldAlerts = Application.DisplayAlerts
-    Application.DisplayAlerts = False
-    For Each base In Array("Summary", "Charts", "Sensitivity", "Raw Data", "Chart Data", "Run Log")
-        Set ws = Nothing
+Private Function ResultNames() As Variant
+    ResultNames = Array("Summary", "Charts", "Sensitivity", "Raw Data", "Chart Data", "Run Log")
+End Function
+
+' A sheet name alone is never permission to delete it. Check all six before replacing any.
+Private Function ResultsConflict(ByVal wb As Workbook) As String
+    Dim base As Variant, sh As Object, prop As Object, owned As Boolean
+    If wb.ProtectStructure Then
+        ResultsConflict = "Workbook structure is protected. Choose New workbook for results."
+        Exit Function
+    End If
+    For Each base In ResultNames()
+        Set sh = Nothing
         On Error Resume Next
-        Set ws = wb.Worksheets("ILLSim " & base)
+        Set sh = wb.Sheets("ILLSim " & base)
         On Error GoTo 0
-        If Not ws Is Nothing Then ws.Delete
+        If Not sh Is Nothing Then
+            owned = False
+            If TypeOf sh Is Worksheet Then
+                For Each prop In sh.CustomProperties
+                    If prop.Name = "ILLSimResultV1" Then owned = (prop.Value = base)
+                Next prop
+            End If
+            If Not owned Then
+                ResultsConflict = "Cannot replace '" & sh.Name & "'. Rename that sheet or choose New workbook for results."
+                Exit Function
+            End If
+        End If
     Next base
+End Function
+
+Private Sub Res_DeleteOld(ByVal wb As Workbook)
+    Dim base As Variant, ws As Worksheet, oldAlerts As Boolean, msg As String
+    oldAlerts = Application.DisplayAlerts
+    On Error GoTo DeleteFailed
+    For Each base In ResultNames()
+        For Each ws In wb.Worksheets
+            If StrComp(ws.Name, "ILLSim " & base, vbTextCompare) = 0 Then
+                Application.DisplayAlerts = False
+                ws.Delete
+                Application.DisplayAlerts = oldAlerts
+                Exit For
+            End If
+        Next ws
+    Next base
+    Exit Sub
+DeleteFailed:
+    msg = Err.Description
     Application.DisplayAlerts = oldAlerts
+    Err.Raise vbObjectError + 501, "ILLSim", msg
 End Sub
 
 ' Show a message unless we are running silently (the tests).
@@ -84,7 +122,23 @@ End Function
 '------------------------------------------------------------------------------
 ' Run the simulation on the active workbook.  Iterations = 0 uses the Settings value.
 '------------------------------------------------------------------------------
+Public Function Sim_Busy() As Boolean
+    Sim_Busy = running
+End Function
+
 Public Function Sim_Run(Optional ByVal Iterations As Long = 0) As Boolean
+    If running Then Exit Function
+    On Error GoTo FailedRun
+    running = True
+    Sim_Run = RunModel(Iterations)
+    running = False
+    Exit Function
+FailedRun:
+    running = False
+    Sim_Run = Refuse("ILLSim could not complete the run. " & Err.Description)
+End Function
+
+Private Function RunModel(ByVal Iterations As Long) As Boolean
     Dim wb As Workbook, ws As Worksheet, sht As Worksheet
     Dim data As Variant, data2 As Variant
     Dim nIn As Long, nOut As Long, lastIn As Long, lastOut As Long
@@ -101,11 +155,16 @@ Public Function Sim_Run(Optional ByVal Iterations As Long = 0) As Boolean
 
     Sim_LastError = "": Sim_LastDone = 0
     Set wb = ActiveWorkbook
-    If wb Is Nothing Then Sim_Run = Refuse("Open the model you want to simulate first."): Exit Function
-    If wb Is ThisWorkbook Then Sim_Run = Refuse("Switch to your model workbook first. ILLSim cannot simulate itself."): Exit Function
+    If wb Is Nothing Then RunModel = Refuse("Open the model you want to simulate first."): Exit Function
+    If wb Is ThisWorkbook Then RunModel = Refuse("Switch to your model workbook first. ILLSim cannot simulate itself."): Exit Function
 
+    Dim conflict As String
+    If Set_ResultsHere() Then
+        conflict = ResultsConflict(wb)
+        If Len(conflict) > 0 Then RunModel = Refuse(conflict): Exit Function
+    End If
     Set ws = Setup_Sheet(wb, False)
-    If ws Is Nothing Then Sim_Run = Refuse("No inputs yet. Select a typed-in number, click Add Input, then pick an output cell with Add Output."): Exit Function
+    If ws Is Nothing Then RunModel = Refuse("No inputs yet. Select a typed-in number, click Add Input, then pick an output cell with Add Output."): Exit Function
     lastIn = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     lastOut = ws.Cells(ws.Rows.Count, COL_OUT).End(xlUp).Row
 
@@ -121,18 +180,20 @@ Public Function Sim_Run(Optional ByVal Iterations As Long = 0) As Boolean
                 On Error Resume Next
                 Set sht = wb.Worksheets(CStr(data(r, 1)))
                 On Error GoTo 0
-                If sht Is Nothing Then Sim_Run = Refuse("Sheet '" & data(r, 1) & "' was not found. Remove or fix that input."): Exit Function
+                If sht Is Nothing Then RunModel = Refuse("Sheet '" & data(r, 1) & "' was not found. Remove or fix that input."): Exit Function
                 Set ins(nIn).Rng = sht.Range(CStr(data(r, 2)))
                 ins(nIn).Sheet = CStr(data(r, 1)): ins(nIn).Addr = CStr(data(r, 2))
                 ins(nIn).Label = CStr(data(r, 3) & "")
-                If ins(nIn).Rng.HasFormula Then Sim_Run = Refuse(ins(nIn).Label & " (" & ins(nIn).Addr & ") now contains a formula. Inputs must be typed-in numbers."): Exit Function
-                If IsEmpty(ins(nIn).Rng.Value2) Then Sim_Run = Refuse(ins(nIn).Label & " (" & ins(nIn).Addr & ") is empty."): Exit Function
-                If Not IsNumeric(ins(nIn).Rng.Value2) Or VarType(ins(nIn).Rng.Value2) = vbString Then Sim_Run = Refuse(ins(nIn).Label & " (" & ins(nIn).Addr & ") is not a number."): Exit Function
+                If ins(nIn).Rng.CountLarge <> 1 Then RunModel = Refuse("An input refers to multiple cells. Recreate the input."): Exit Function
+                If sht.ProtectContents And ins(nIn).Rng.Locked Then RunModel = Refuse(ins(nIn).Label & " is locked. Unlock it or turn it off in Manager."): Exit Function
+                If ins(nIn).Rng.HasFormula Then RunModel = Refuse(ins(nIn).Label & " (" & ins(nIn).Addr & ") now contains a formula. Inputs must be typed-in numbers."): Exit Function
+                If IsEmpty(ins(nIn).Rng.Value2) Then RunModel = Refuse(ins(nIn).Label & " (" & ins(nIn).Addr & ") is empty."): Exit Function
+                If Not IsNumeric(ins(nIn).Rng.Value2) Or VarType(ins(nIn).Rng.Value2) = vbString Then RunModel = Refuse(ins(nIn).Label & " (" & ins(nIn).Addr & ") is not a number."): Exit Function
                 ins(nIn).Original = ins(nIn).Rng.Value2
                 ins(nIn).DistName = CStr(data(r, 4))
                 If Not Dist_Build(ins(nIn).DistName, Val(data(r, 5) & ""), Val(data(r, 6) & ""), Val(data(r, 7) & ""), _
                                   CStr(data(r, 8) & ""), ins(nIn).Spec, msg) Then
-                    Sim_Run = Refuse(ins(nIn).Label & ": " & msg): Exit Function
+                    RunModel = Refuse(ins(nIn).Label & ": " & msg): Exit Function
                 End If
                 If Not IsEmpty(data(r, 9)) Then ins(nIn).HasMin = True: ins(nIn).MinV = Val(data(r, 9) & "")
                 If Not IsEmpty(data(r, 10)) Then ins(nIn).HasMax = True: ins(nIn).MaxV = Val(data(r, 10) & "")
@@ -140,7 +201,7 @@ Public Function Sim_Run(Optional ByVal Iterations As Long = 0) As Boolean
             End If
         Next r
     End If
-    If nIn = 0 Then Sim_Run = Refuse("No enabled inputs. Select a typed-in number and click Add Input."): Exit Function
+    If nIn = 0 Then RunModel = Refuse("No enabled inputs. Select a typed-in number and click Add Input."): Exit Function
 
     ReDim outs(1 To 1)
     If lastOut >= 2 Then
@@ -153,25 +214,29 @@ Public Function Sim_Run(Optional ByVal Iterations As Long = 0) As Boolean
                 On Error Resume Next
                 Set sht = wb.Worksheets(CStr(data2(r, 1)))
                 On Error GoTo 0
-                If sht Is Nothing Then Sim_Run = Refuse("Sheet '" & data2(r, 1) & "' was not found. Remove or fix that output."): Exit Function
+                If sht Is Nothing Then RunModel = Refuse("Sheet '" & data2(r, 1) & "' was not found. Remove or fix that output."): Exit Function
                 Set outs(nOut).Rng = sht.Range(CStr(data2(r, 2)))
+                If outs(nOut).Rng.CountLarge <> 1 Then RunModel = Refuse("An output refers to multiple cells. Recreate the output."): Exit Function
                 outs(nOut).Sheet = CStr(data2(r, 1)): outs(nOut).Addr = CStr(data2(r, 2))
                 outs(nOut).Label = CStr(data2(r, 3) & "")
             End If
         Next r
     End If
-    If nOut = 0 Then Sim_Run = Refuse("No outputs yet. Select the result cell you care about and click Add Output."): Exit Function
+    If nOut = 0 Then RunModel = Refuse("No outputs yet. Select the result cell you care about and click Add Output."): Exit Function
 
     ' ---- correlations -----------------------------------------------------------
     ReDim keys(1 To nIn)
     For i = 1 To nIn: keys(i) = Corr_Key(ins(i).Sheet, ins(i).Addr): Next i
-    If Not Corr_Prepare(wb, keys, nIn, grp, ng, Lc, msg) Then Sim_Run = Refuse(msg): Exit Function
+    If Not Corr_Prepare(wb, keys, nIn, grp, ng, Lc, msg) Then RunModel = Refuse(msg): Exit Function
     mCorrPairs = Corr_Count(wb)
 
     ' ---- settings ------------------------------------------------------------
     n = Iterations
     If n <= 0 Then n = Set_Iterations()
     If n < 2 Then n = 2
+    If n > wb.Worksheets(1).Rows.Count - 1 And Set_ResultsHere() Then RunModel = Refuse("Choose New workbook or fewer iterations for this workbook format."): Exit Function
+    If n > MAX_ITERATIONS Then RunModel = Refuse("Choose at most 1,000,000 iterations."): Exit Function
+    If 1 + nIn + nOut > wb.Worksheets(1).Columns.Count Then RunModel = Refuse("Too many inputs and outputs for the Raw Data sheet."): Exit Function
     If Set_SeedIsFixed() Then
         seed = Set_Seed()
     Else
@@ -217,9 +282,12 @@ Public Function Sim_Run(Optional ByVal Iterations As Long = 0) As Boolean
 
     ' ---- the loop ------------------------------------------------------------
     oldCalc = Application.Calculation
+    Dim oldCancel As XlEnableCancelKey
+    oldCancel = Application.EnableCancelKey
     oldScreen = Application.ScreenUpdating
     oldEvents = Application.EnableEvents
     oldStatus = Application.StatusBar
+    On Error GoTo Fail
     Application.ScreenUpdating = False
     Application.EnableEvents = False
     Application.Calculation = xlCalculationManual
@@ -328,24 +396,41 @@ Cleanup:
     On Error Resume Next
     If Not prog Is Nothing Then Unload prog: Set prog = Nothing
     el = Timer - t0: If el < 0 Then el = el + 86400
-    For i = 1 To nIn
-        ins(i).Rng.Value2 = ins(i).Original
-    Next i
+    Dim missed As String
+    If inputsWritten Then
+        For i = 1 To nIn
+            Err.Clear
+            If ins(i).Rng.HasFormula Then
+                missed = missed & " " & ins(i).Sheet & "!" & ins(i).Addr
+            Else
+                ins(i).Rng.Value2 = ins(i).Original
+                If Err.Number <> 0 Then missed = missed & " " & ins(i).Sheet & "!" & ins(i).Addr
+            End If
+        Next i
+    End If
     Application.Calculation = oldCalc
     If oldCalc = xlCalculationAutomatic Then Application.Calculate
     Application.EnableEvents = oldEvents
+    Application.EnableCancelKey = oldCancel
     Application.ScreenUpdating = oldScreen
     Application.StatusBar = oldStatus
     On Error GoTo 0
 
     Sim_LastDone = done
-    If failed Then Sim_Run = Refuse("The run stopped with an error: " & failText & vbCrLf & "Your inputs were put back to their original values."): Exit Function
-    If done < 2 Then Sim_Run = Refuse("Stopped before enough iterations to report (" & done & ")."): Exit Function
+    If Len(missed) > 0 Then RunModel = Refuse("Check these inputs. They could not be restored:" & missed): Exit Function
+    If failed Then RunModel = Refuse("The run stopped with an error: " & failText & vbCrLf & "Your inputs were put back to their original values."): Exit Function
+    If done < 2 Then RunModel = Refuse("Stopped before enough iterations to report (" & done & ")."): Exit Function
 
     ' The model is back to normal, so now it is safe to build the results (partial results are kept if the run was stopped).
+    ' Progress updates can yield to Excel during a long run.
+    mHere = Set_ResultsHere()
+    If mHere Then
+        conflict = ResultsConflict(wb)
+        If Len(conflict) > 0 Then RunModel = Refuse(conflict): Exit Function
+    End If
     WriteResults wb, ins, nIn, outs, nOut, din, dout, done, n, seed, el, cancelled
     Application.StatusBar = "ILLSim: " & Format$(done, "#,##0") & " iterations in " & Format$(el, "0.0") & " s" & IIf(cancelled, " (stopped early)", "")
-    Sim_Run = True
+    RunModel = True
 End Function
 
 '------------------------------------------------------------------------------
@@ -395,7 +480,6 @@ Private Sub WriteResults(ByVal src As Workbook, ByRef ins() As InputRow, ByVal n
     Dim navy As Long, blue As Long
     navy = RGB(31, 56, 100): blue = RGB(0, 112, 192)
 
-    mHere = Set_ResultsHere()
     If mHere Then
         mPfx = "ILLSim "
         Set rb = src
@@ -416,7 +500,7 @@ Private Sub WriteResults(ByVal src As Workbook, ByRef ins() As InputRow, ByVal n
     wsS.Range("A2").Value2 = Format$(done, "#,##0") & " iterations" & IIf(cancelled, " (stopped early of " & Format$(nReq, "#,##0") & ")", "") & _
                              "  |  seed " & Format$(seed, "0") & "  |  model: " & src.Name
     wsS.Range("A2").Font.Italic = True
-    hdr = Array("Output", "Source", "Iterations", "Errors", "Mean", "Std Dev", "Min", "P5", "P10", "P25", "P50", "P75", "P90", "P95", "Max")
+    hdr = Array("Output", "Source", "Valid trials", "Errors", "Mean", "Std Dev", "Min", "P5", "P10", "P25", "P50", "P75", "P90", "P95", "Max")
     wsS.Range("A4").Resize(1, 15).Value2 = hdr
     ReDim arr(1 To nOut, 1 To 15)
     For j = 1 To nOut
@@ -454,17 +538,15 @@ Private Sub WriteResults(ByVal src As Workbook, ByRef ins() As InputRow, ByVal n
     For i = 1 To nIn: inLbl(i) = ins(i).Label: Next i
     For j = 1 To nOut: outLbl(j) = outs(j).Label: Next j
     Sens_Build rb, Charts_Sheet(), inLbl, outLbl, din, dout, nIn, nOut, done
+    wsS.Range("A5").Resize(nOut, 2).NumberFormat = "@"
     wsS.Range("A5").Resize(nOut, 15).Value2 = arr
     ' Target (type a number) and the chances next to it; the Charts sheet lines follow it
-    wsS.Range("P4:R4").Value2 = Array("Target (type one)", "Chance at or below", "Chance above")
-    Dim colL As String, rg As String
-    For j = 1 To nOut
-        colL = Split(wsR.Cells(1, 1 + nIn + j).Address(True, False), "$")(0)
-        rg = "'" & Res_Name("Raw Data") & "'!" & colL & ":" & colL
-        wsS.Cells(4 + j, 17).Formula = "=IF(ISNUMBER(P" & (4 + j) & "),COUNTIF(" & rg & ",""<=""&P" & (4 + j) & ")/COUNT(" & rg & "),"""")"
-        wsS.Cells(4 + j, 18).Formula = "=IF(ISNUMBER(P" & (4 + j) & "),1-Q" & (4 + j) & ","""")"
-    Next j
-    With wsS.Range("P4:R4")
+    rawN = done
+    wsS.Range("A3").Value2 = "Select an output row for Dashboard or Save Scenario. Enter a target in column P for probabilities."
+    wsS.Range("A3").Font.Color = RGB(16, 112, 110)
+    wsS.Range("P4:S4").Value2 = Array("Target (type one)", "Chance at or below", "Chance above", "Avg excess when above")
+    wsS.Range("S5").Resize(nOut, 1).NumberFormat = "#,##0.00####"
+    With wsS.Range("P4:S4")
         .Interior.Color = navy: .Font.Color = RGB(255, 255, 255): .Font.Bold = True: .HorizontalAlignment = xlCenter
     End With
     wsS.Range("P5").Resize(nOut, 1).Interior.Color = RGB(221, 235, 247)
@@ -503,6 +585,7 @@ Private Sub WriteResults(ByVal src As Workbook, ByRef ins() As InputRow, ByVal n
         arr(i, 7) = mn
         arr(i, 8) = mx
     Next i
+    wsS.Cells(top + 2, 1).Resize(nIn, 4).NumberFormat = "@"
     wsS.Cells(top + 2, 1).Resize(nIn, 8).Value2 = arr
     wsS.Cells(top + 2, 5).Resize(nIn, 4).NumberFormat = NF
     With wsS.Cells(top + 1, 1).Resize(1, 8)
@@ -510,22 +593,47 @@ Private Sub WriteResults(ByVal src As Workbook, ByRef ins() As InputRow, ByVal n
     End With
     wsS.Columns("A").ColumnWidth = 34
     wsS.Columns("B").ColumnWidth = 22
-    wsS.Columns("C:R").ColumnWidth = 13
+    wsS.Columns("C:O").ColumnWidth = 13
+    wsS.Columns("P:R").ColumnWidth = 21
+    wsS.Columns("S").ColumnWidth = 26
     wsS.Columns("D").ColumnWidth = 24
+    With wsS.Range("D5").Resize(nOut, 1).FormatConditions.Add(xlCellValue, xlGreater, "0")
+        .Interior.Color = RGB(255, 230, 191)
+        .Font.Color = RGB(126, 57, 11)
+    End With
 
-    ' ---- Raw Data (capped at 100,000 rows) ---------------------------------------
-    rawN = done
-    If rawN > 100000 Then rawN = 100000
-    ReDim raw(1 To rawN + 1, 1 To 1 + nIn + nOut)
+    ' Keep all trials, including runs above 100k. Bound the temporary COM array.
+    Dim block As Long, first As Long, batch As Long, width As Long
+    width = 1 + nIn + nOut
+    ReDim raw(1 To 1, 1 To width)
     raw(1, 1) = "Iteration"
     For i = 1 To nIn: raw(1, 1 + i) = "IN: " & ins(i).Label: Next i
     For j = 1 To nOut: raw(1, 1 + nIn + j) = "OUT: " & outs(j).Label: Next j
-    For k = 1 To rawN
-        raw(k + 1, 1) = k
-        For i = 1 To nIn: raw(k + 1, 1 + i) = din(k, i): Next i
-        For j = 1 To nOut: raw(k + 1, 1 + nIn + j) = dout(k, j): Next j
-    Next k
-    wsR.Range("A1").Resize(rawN + 1, 1 + nIn + nOut).Value2 = raw
+    wsR.Range("A1").Resize(1, width).Value2 = raw
+    block = 250000 \ width
+    For first = 1 To rawN Step block
+        batch = rawN - first + 1
+        If batch > block Then batch = block
+        ReDim raw(1 To batch, 1 To width)
+        For k = 1 To batch
+            raw(k, 1) = first + k - 1
+            For i = 1 To nIn: raw(k, 1 + i) = din(first + k - 1, i): Next i
+            For j = 1 To nOut: raw(k, 1 + nIn + j) = dout(first + k - 1, j): Next j
+        Next k
+        wsR.Cells(first + 1, 1).Resize(batch, width).Value2 = raw
+    Next first
+    Erase raw
+    Dim rg As String, tgt As String, prob As String
+    For j = 1 To nOut
+        rg = "'" & Res_Name("Raw Data") & "'!" & wsR.Cells(2, 1 + nIn + j).Resize(rawN, 1).Address
+        tgt = "P" & (4 + j)
+        prob = "R" & (4 + j)
+        ' Compare directly to preserve ties. Exclude failed trials even for negative targets.
+        wsS.Cells(4 + j, 18).Formula = "=IF(AND(ISNUMBER(" & tgt & "),COUNT(" & rg & ")>0),SUMPRODUCT(--ISNUMBER(" & rg & "),--(" & rg & ">" & tgt & "))/COUNT(" & rg & "),"""")"
+        wsS.Cells(4 + j, 17).Formula = "=IF(ISNUMBER(" & prob & "),1-" & prob & ","""")"
+        wsS.Cells(4 + j, 19).Formula = "=IF(AND(ISNUMBER(" & prob & ")," & prob & ">0),SUMPRODUCT(--ISNUMBER(" & rg & "),--(" & rg & ">" & tgt & "),(" & rg & "-" & tgt & "))/(" & prob & "*COUNT(" & rg & ")),"""")"
+    Next j
+    wsS.Calculate
     With wsR.Range("A1").Resize(1, 1 + nIn + nOut)
         .Interior.Color = navy: .Font.Color = RGB(255, 255, 255): .Font.Bold = True
     End With
@@ -568,8 +676,18 @@ Private Sub WriteResults(ByVal src As Workbook, ByRef ins() As InputRow, ByVal n
     wsR.Range("A2").Select
     ActiveWindow.FreezePanes = True
     wsS.Activate
+    wsS.Range("C5").Select
+    ActiveWindow.FreezePanes = False
+    ActiveWindow.SplitColumn = 2
+    ActiveWindow.SplitRow = 4
+    ActiveWindow.FreezePanes = True
     wsS.Range("A1").Select
     On Error GoTo 0
+    If mHere Then
+        For Each kv In ResultNames()
+            rb.Worksheets("ILLSim " & kv).CustomProperties.Add "ILLSimResultV1", CStr(kv)
+        Next kv
+    End If
     mResultsName = rb.Name
 End Sub
 

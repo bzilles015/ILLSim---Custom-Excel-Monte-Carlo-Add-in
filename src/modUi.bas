@@ -10,7 +10,13 @@ Option Explicit
 
 Public Sub SimCmd(ByVal cmd As String)
     On Error GoTo Oops
+    If Sim_Busy() Then Application.StatusBar = "ILLSim is running. Use Stop or Esc before changing the model.": Exit Sub
     Select Case cmd
+        Case "Demo": Explore_Demo
+        Case "RangeExplorer": Explore_Range
+        Case "Dashboard": Explore_Dashboard
+        Case "Snapshot": Explore_Save
+        Case "Profile": Explore_Profile
         Case "RunSim": Sim_Run
         Case "QuickRun": Sim_Run 1000
         Case "AddInput": UiAddInput
@@ -48,7 +54,7 @@ End Function
 Private Sub UiAddInput()
     Dim sel As Range, f As frmInput
     If Not HaveCells(sel) Then Exit Sub
-    If sel.Cells.Count > 500 Then MsgBox "Select 500 cells or fewer at a time.", vbInformation, "ILLSim": Exit Sub
+    If sel.Cells.CountLarge > 500 Then MsgBox "Select 500 cells or fewer at a time.", vbInformation, "ILLSim": Exit Sub
     Set f = New frmInput
     f.Begin sel
     f.Show
@@ -60,7 +66,7 @@ End Sub
 Private Sub UiAddOutput()
     Dim sel As Range, c As Range, msg As String
     If Not HaveCells(sel) Then Exit Sub
-    If sel.Cells.Count > 100 Then MsgBox "Select 100 cells or fewer at a time.", vbInformation, "ILLSim": Exit Sub
+    If sel.Cells.CountLarge > 100 Then MsgBox "Select 100 cells or fewer at a time.", vbInformation, "ILLSim": Exit Sub
     For Each c In sel.Cells
         msg = Setup_AddOutput(c)
         If Len(msg) > 0 Then MsgBox msg, vbExclamation, "ILLSim": Exit Sub
@@ -166,8 +172,13 @@ End Sub
 Private Sub UiRestoreInputs()
     Dim n As Long
     If ActiveWorkbook Is Nothing Then Exit Sub
-    n = Setup_RestoreInputs(ActiveWorkbook)
-    MsgBox n & " input(s) put back to their saved original values.", vbInformation, "ILLSim"
+    Dim countInputs As Long, model As Workbook
+    Set model = ActiveWorkbook
+    countInputs = Setup_InputCount(model)
+    If countInputs = 0 Then MsgBox "There are no inputs to restore.", vbInformation, "ILLSim": Exit Sub
+    If MsgBox("Replace current input values with saved values in " & model.Name & "? This includes disabled inputs. Formulas will be skipped.", vbYesNo + vbDefaultButton2 + vbQuestion, "ILLSim") <> vbYes Then Exit Sub
+    n = Setup_RestoreInputs(model)
+    MsgBox n & " restored, " & (countInputs - n) & " skipped. Check for formulas, text, protected cells or missing sheets.", vbInformation, "ILLSim"
 End Sub
 
 ' Cheat sheet, then optional detail on one distribution
@@ -191,5 +202,6 @@ Private Sub UiHelp()
            "Manager lists everything you set up. Esc stops a run." & vbCrLf & _
            "Your inputs are always put back. Results open in a new workbook" & vbCrLf & _
            "(or in your model: Settings > Put results in this workbook)." & vbCrLf & vbCrLf & _
-           "Examples and the User Guide / FP&A Cookbook PDFs ship with the add-in.", vbInformation, "ILLSim"
+           "Try Example builds a ready-to-run model. On Summary, select an output row and choose Dashboard or Save Scenario." & vbCrLf & _
+           "Profile Data analyzes a selected column of historical values.", vbInformation, "ILLSim"
 End Sub

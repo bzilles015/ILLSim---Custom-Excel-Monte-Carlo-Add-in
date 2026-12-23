@@ -1,6 +1,14 @@
 # Example workbooks
 
-Six small models, each with its inputs and outputs **already set up**. Open one, click **Run Simulation** on the ILLSim tab, and you get the numbers below (the seed is fixed at 12345 and iterations are 10,000, so results repeat).
+For the latest features, open [Start here](Start%20here.html). The walkthrough uses the three files below.
+
+- [Launch plan](Launch%20plan.xlsx) is a prepared model with two formula outputs. Use Quick Run with a fixed seed of 12345 and simple sampling to reproduce the example.
+- [Decision example](Decision%20example.xlsx) is a standalone dashboard. Change the gold target cell to split the same 1,000 trials into two groups.
+- [Scenario comparison](Scenario%20comparison.xlsx) shows the effect of raising fixed costs from 35,000 to 40,000.
+
+## Original FP&A models
+
+Six small models, each with its inputs and outputs **already set up**. Open one, click **Run Simulation** on the ILLSim tab, and you get the numbers below (set the seed to fixed 12345, simple sampling and 10,000 iterations first).
 
 New to Monte Carlo? Read "What the add-in does" first, then work through the examples in order. The two PDFs in `docs\` go deeper: the **User Guide** (every button) and the **FP&A Cookbook** (these examples with charts and how to talk about the results).
 
@@ -11,7 +19,7 @@ A normal model gives one answer from single-number assumptions. Real assumptions
 1. **Draws** a random value for every uncertain input (the purple cells), following a shape you choose (Normal, PERT, Binomial, ...).
 2. **Recalculates** your workbook with those values and **records** the result cells (green).
 3. **Repeats** thousands of times, then builds a results workbook: statistics, charts and a ranking of which input matters most.
-4. **Puts your original numbers back**, always.
+4. Restores the original inputs. Check any warnings if a cell cannot be restored.
 
 Your model is plain Excel formulas. ILLSim only changes the input cells during the run, so it works with any model that has typed-in assumptions feeding formulas.
 
@@ -51,4 +59,4 @@ Every input cell has a note beside it saying which distribution it uses and why.
 4. **Quick Run** (1,000 iterations) to check the picture, then run for real and type your target on the Summary.
 
 ## If you did not write this add-in (or the code)
-That is fine. Everything is checked against Excel itself: the test suite (`tests\run-tests.ps1`, 214 checks) compares the distributions with Excel's own BINOM.INV, BETA.INV, NORM.S.DIST and POISSON.DIST, rank correlations with RANK.AVG + CORREL, and counts with COUNTIFS. The code is in `src\`, commented in plain English above every procedure. SPEC.md explains the design decisions, and the User Guide section "How it works under the hood" explains the math in a page.
+That is fine. Everything is checked against Excel itself: the test suite (`tests\run-tests.ps1`) compares the distributions with Excel's own BINOM.INV, BETA.INV, NORM.S.DIST and POISSON.DIST, rank correlations with RANK.AVG + CORREL, and counts with COUNTIFS. The code is in `src\`, commented in plain English above every procedure. SPEC.md explains the design decisions, and the User Guide section "How it works under the hood" explains the math in a page.

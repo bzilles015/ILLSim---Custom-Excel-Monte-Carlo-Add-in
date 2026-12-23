@@ -30,7 +30,7 @@ End Sub
 Public Sub SimRib_SetIter(control As IRibbonControl, text As String)
     Dim n As Double, t As String
     t = Replace(Replace(Trim$(text), ",", ""), " ", "")
-    If IsNumeric(t) Then n = Int(Val(t)) Else n = 0
+    If Len(t) <= 7 And Not t Like "*[!0-9]*" Then n = Val(t) Else n = 0
     If n < 2 Or n > MAX_ITERATIONS Then
         MsgBox "Iterations must be a whole number from 2 to " & Format$(MAX_ITERATIONS, "#,##0") & ".", vbExclamation, "ILLSim"
     Else
