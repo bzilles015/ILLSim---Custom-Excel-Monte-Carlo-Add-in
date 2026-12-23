@@ -6,6 +6,7 @@
 - Profile & Fit compares distributions on a separate Compare fits tab for at least 20 varying numbers. The ranking uses the average absolute discrepancy across P5, P10, …, P95. Signed tail errors show where a candidate overstates or understates observations. Use it to shortlist candidates and check the physical bounds before adding inputs. The score is descriptive and does not establish a statistical fit.
 - Save Scenario builds Forecast curves with P5, P10, P25, P50, P75, P90 and P95 for each snapshot. Keep the comparison book open and select the same model output each time. The chart overlays the first eight snapshots. Later snapshots appear in the table.
 - Reworked the ribbon artwork and sizes, including distinct icons for Dashboard, Range Explorer, Save Scenario, Try Example and Profile & Fit. Keyboard tips are DB, RE, SS, TE and PD.
+- Profile & Fit accepts a whole-column selection and reads only the rows the sheet uses.
 
 
 ## 0.8.0

@@ -17,6 +17,8 @@ Mark the uncertain cells in your model, mark the results you care about, click R
 
 **Version 0.8.0** introduced an interactive dashboard, scenario snapshots, historical data profiling and a launch model you can run immediately. Raw Data now keeps every completed trial.
 
+**Download:** get the ZIP from the [latest release](https://github.com/bzilles015/ILLSim---Custom-Excel-Monte-Carlo-Add-in/releases/latest), extract it and open `Start here.html`. The [two-page quick start](docs/Quick%20start.pdf) is inside too.
+
 **Requires:** Excel for Windows (desktop). It is VBA with a custom ribbon, so it does not run in Excel for Mac or Excel on the web.
 
 **Start here** with the [interactive launch walkthrough](examples/Start%20here.html) or select **Try Example** on the ribbon. For the original workflow see [`docs\ILLSim_User_Guide.pdf`](docs/ILLSim_User_Guide.pdf) (earlier interface), [`docs\ILLSim_FPA_Cookbook.pdf`](docs/ILLSim_FPA_Cookbook.pdf) (worked FP&A cases), and six ready-made [example workbooks](examples/README.md) that also explain what the add-in does and how to read the results.
@@ -68,6 +70,8 @@ pwsh -File tests\ribbon-shot.ps1     # opens a visible Excel briefly, saves test
 pwsh -File tests\screenshots.ps1     # saves the Add Input, Attrition, Correlations, Progress and Manager windows and the charts to tests\screens\
 pwsh -File tools\find-compile-error.ps1 -AddIn <file.xlam>   # reads a VBA compile error out of a hidden Excel
 pwsh -File tools\make-icons.ps1      # regenerate the icons
+python tools\build_quick_start.py    # regenerate docs\Quick start.pdf (needs reportlab, openpyxl)
+pwsh -File tools\package-release.ps1 # build\ILLSim-<version>.zip for a GitHub release
 ```
 Building and running developer tests require the Excel option "Trust access to the VBA project object model". Using the packaged add-in does not require this developer option.
 

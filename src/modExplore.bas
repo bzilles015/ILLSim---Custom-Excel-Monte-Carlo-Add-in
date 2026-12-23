@@ -319,7 +319,11 @@ Public Sub Explore_Profile()
     Dim freq As Object, spec As String, weight As String, f As Long
     If TypeName(Selection) <> "Range" Then RequireOK "Select a column of historical observations."
     Set sel = Selection
-    If sel.Areas.Count <> 1 Or sel.Columns.Count <> 1 Or sel.CountLarge < 2 Or sel.CountLarge > 1000000 Then RequireOK "Select 2 to 1,000,000 observations in one column."
+    If sel.Areas.Count <> 1 Or sel.Columns.Count <> 1 Then RequireOK "Select observations in one column."
+    ' A click on the column letter selects every row, so keep only the rows the sheet uses.
+    Set sel = Application.Intersect(sel, sel.Worksheet.UsedRange)
+    If sel Is Nothing Then RequireOK "The selected column is empty."
+    If sel.CountLarge < 2 Or sel.CountLarge > 1000000 Then RequireOK "Select 2 to 1,000,000 observations in one column."
     data = sel.Value2
     Set freq = CreateObject("Scripting.Dictionary")
     ReDim a(1 To UBound(data))

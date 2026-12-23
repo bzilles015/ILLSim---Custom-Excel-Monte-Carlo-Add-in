@@ -203,5 +203,5 @@ Private Sub UiHelp()
            "Your inputs are always put back. Results open in a new workbook" & vbCrLf & _
            "(or in your model: Settings > Put results in this workbook)." & vbCrLf & vbCrLf & _
            "Try Example builds a ready-to-run model. On Summary, select an output row and choose Dashboard or Save Scenario." & vbCrLf & _
-           "Profile Data analyzes a selected column of historical values.", vbInformation, "ILLSim"
+           "Profile & Fit analyzes a selected column of historical values.", vbInformation, "ILLSim"
 End Sub
